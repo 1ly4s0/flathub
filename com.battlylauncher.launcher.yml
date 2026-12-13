@@ -1,0 +1,95 @@
+app-id: com.battlylauncher.launcher
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: battlylauncher
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.node22
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --device=dri
+  - --socket=pulseaudio
+  - --persist=.battly
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.kwalletd5
+  - --talk-name=org.kde.kwalletd6
+
+modules:
+  - name: flite
+    config-opts:
+      - --enable-shared
+      - --with-audio=pulseaudio
+    no-parallel-make: true
+    sources:
+      - type: git
+        url: https://github.com/festvox/flite.git
+        tag: v2.2
+        commit: e9e2e37c329dbe98bfeb27a1828ef9a71fa84f88
+
+  - name: battly-launcher
+    only-arches:
+      - x86_64
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/node22/bin
+      env:
+        npm_config_offline: 'true'
+        npm_config_audit: 'false'
+        npm_config_fund: 'false'
+        npm_config_cache: /run/build/battly-launcher/flatpak-node/npm-cache
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    build-commands:
+      - npm ci --offline --ignore-scripts --no-audit --no-fund
+      # The core worker runs npm ci with the same cache and offline settings.
+      - npm run build
+      - >-
+        ./node_modules/.bin/electron-builder --config electron-builder.flatpak.cjs
+        --linux dir --x64 --publish never --config.npmRebuild=false
+        --config.electronDist="$PWD/electron-dist"
+        --config.directories.output=artifacts/flathub
+      - install -d /app/lib/com.battlylauncher.launcher
+      - cp -a artifacts/flathub/linux-unpacked/. /app/lib/com.battlylauncher.launcher/
+      - install -Dm0755 battlylauncher /app/bin/battlylauncher
+      - install -Dm0644 packaging/linux/com.battlylauncher.launcher.desktop -t /app/share/applications
+      - install -Dm0644 packaging/linux/com.battlylauncher.launcher.metainfo.xml -t /app/share/metainfo
+      - >-
+        gdk-pixbuf-thumbnailer -s 512 packaging/linux/com.battlylauncher.launcher.png
+        com.battlylauncher.launcher.png
+      - install -Dm0644 com.battlylauncher.launcher.png -t /app/share/icons/hicolor/512x512/apps
+      - install -Dm0644 LICENSE.MD -t /app/share/licenses/com.battlylauncher.launcher/battly-launcher
+    sources:
+      - type: git
+        url: https://github.com/BattlyLauncher/battlylauncher.git
+        tag: v3.1.2
+        commit: 790ef192714f6ae77ba527dd8628f3766e8b0c37
+      - npm-sources.json
+      - type: archive
+        url: https://github.com/electron/electron/releases/download/v43.4.1/electron-v43.4.1-linux-x64.zip
+        sha256: 79d4efd69f0ccf1fc11891ea5075329c7b3faddad79a08d9fb395bbd63169acf
+        strip-components: 0
+        dest: electron-dist
+      # The desktop metadata landed after v3.1.2. Only those files come from this commit.
+      - type: file
+        url: https://raw.githubusercontent.com/BattlyLauncher/battlylauncher/fa6429dc51e26be4f111c4ec3870b40ea6ff31bb/packaging/linux/com.battlylauncher.launcher.desktop
+        sha256: bcb667b63bf1e94c9201ec35bbb00b9b79f3416054c690d099145f1fe5acd350
+        dest: packaging/linux
+      - type: file
+        url: https://raw.githubusercontent.com/BattlyLauncher/battlylauncher/fa6429dc51e26be4f111c4ec3870b40ea6ff31bb/packaging/linux/com.battlylauncher.launcher.metainfo.xml
+        sha256: 18d608236dbedc26af1f3482e4e52501cf7f56ac5bcf952e16e715b3495a5dd6
+        dest: packaging/linux
+      - type: file
+        url: https://raw.githubusercontent.com/BattlyLauncher/battlylauncher/fa6429dc51e26be4f111c4ec3870b40ea6ff31bb/packaging/linux/com.battlylauncher.launcher.png
+        sha256: 890d395de55ff510950fcc22ffa56a9493e7a812fd2f6bd863c2d4e6bc36c07b
+        dest: packaging/linux
+      - type: script
+        dest-filename: battlylauncher
+        commands:
+          - export TMPDIR="$XDG_RUNTIME_DIR/app/$FLATPAK_ID"
+          - exec zypak-wrapper /app/lib/com.battlylauncher.launcher/battlylauncher "$@"
